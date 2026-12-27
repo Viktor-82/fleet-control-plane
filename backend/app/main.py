@@ -6,6 +6,9 @@ from fastapi import Query
 from uuid import UUID, uuid4
 from pydantic import Field
 from .commands import command_service
+from .faults import FaultType, inject_fault
+from .watchdog import run_watchdog
+import time
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
@@ -24,9 +27,13 @@ async def lifespan(app: FastAPI):
     try:
         await storage.connect()
 
+        for robot in robots:
+            robot.last_heartbeat = time.monotonic()
+
         tasks = [
             asyncio.create_task(run_simulator()),
-            asyncio.create_task(persist_telemetry())
+            asyncio.create_task(persist_telemetry()),
+            asyncio.create_task(run_watchdog())
         ]
 
         try:
@@ -134,3 +141,29 @@ async def get_history(
     limit: int = Query(default=100, ge=1, le=1000)
 ):
     return await storage.get_history(robot_id, limit)
+
+class FaultRequest(BaseModel):
+    fault: FaultType
+
+
+@app.post("/robots/{robot_id}/faults")
+async def simulate_fault(robot_id: str, request: FaultRequest):
+    for robot in robots:
+        if robot.robot_id == robot_id:
+            try:
+                return inject_fault(robot, request.fault)
+
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=409,
+                    detail=str(exc)
+                ) from exc
+
+    raise HTTPException(
+        status_code=404,
+        detail="Robot not found"
+    )
+
+@app.get("/incidents")
+async def get_incidents():
+    return await storage.get_incidents()

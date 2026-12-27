@@ -2,6 +2,7 @@ import asyncio
 import random
 import math
 from .models import Robot, RobotState
+import time
 
 robots = [
     Robot(
@@ -20,6 +21,8 @@ async def move_robot(robot: Robot):
     dt = 0.2
 
     while True:
+        if robot.connected:
+            robot.last_heartbeat = time.monotonic()
         if robot.battery_pct <= 0:
             robot.speed_mps = 0.0
             robot.state = RobotState.OFFLINE

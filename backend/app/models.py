@@ -1,5 +1,7 @@
 from enum import Enum
 from dataclasses import dataclass
+import time
+from dataclasses import field
 
 class RobotState(str, Enum):
     IDLE = "IDLE"
@@ -18,3 +20,5 @@ class Robot:
     speed_mps: float = 0.0
     battery_pct: float = 100.0
     state: RobotState = RobotState.IDLE
+    last_heartbeat: float = field(default_factory=time.monotonic)
+    connected: bool = True

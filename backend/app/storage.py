@@ -36,6 +36,17 @@ class Storage:
         )
 
         await self.pool.execute("""
+            CREATE TABLE IF NOT EXISTS incidents (
+                id BIGSERIAL PRIMARY KEY,
+                robot_id TEXT NOT NULL,
+                incident_type TEXT NOT NULL,
+                severity TEXT NOT NULL,
+                details JSONB NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+        """)
+
+        await self.pool.execute("""
             CREATE TABLE IF NOT EXISTS telemetry (
                 id BIGSERIAL PRIMARY KEY,
                 robot_id TEXT NOT NULL,
@@ -118,6 +129,42 @@ class Storage:
             result["command"],
             json.dumps(result)
         )
+
+    async def save_incident(
+        self,
+        robot_id: str,
+        incident_type: str,
+        severity: str,
+        details: dict
+    ):
+        return await self.pool.fetchval("""
+            INSERT INTO incidents (
+                robot_id, incident_type, severity, details
+            )
+            VALUES ($1, $2, $3, $4::jsonb)
+            RETURNING id
+        """,
+            robot_id,
+            incident_type,
+            severity,
+            json.dumps(details)
+        )
+
+    async def get_incidents(self):
+        rows = await self.pool.fetch("""
+            SELECT *
+            FROM incidents
+            ORDER BY created_at DESC
+            LIMIT 100
+        """)
+
+        return [
+            {
+                **dict(row),
+                "details": json.loads(row["details"])
+            }
+            for row in rows
+        ]
 
     async def close(self):
         if self.redis is not None:
