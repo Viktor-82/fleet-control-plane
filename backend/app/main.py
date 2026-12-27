@@ -1,25 +1,44 @@
 import asyncio
 from contextlib import asynccontextmanager, suppress
 from dataclasses import asdict
+from .storage import storage
+from fastapi import Query
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 
 from .fsm import transition
 from .sim import robots, main as run_simulator
 
+async def persist_telemetry():
+    while True:
+        for robot in robots:
+            await storage.save_telemetry(asdict(robot))
+
+        await asyncio.sleep(1)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    task = asyncio.create_task(run_simulator())
-
     try:
-        yield
-    finally:
-        task.cancel()
+        await storage.connect()
 
-        with suppress(asyncio.CancelledError):
-            await task
+        tasks = [
+            asyncio.create_task(run_simulator()),
+            asyncio.create_task(persist_telemetry())
+        ]
+
+        try:
+            yield
+        finally:
+            for task in tasks:
+                task.cancel()
+
+            await asyncio.gather(
+                *tasks,
+                return_exceptions=True
+            )
+    finally:
+        await storage.close()
 
 
 app = FastAPI(
@@ -80,3 +99,39 @@ async def send_command(robot_id: str, request: CommandRequest):
         status_code=404,
         detail="Robot not found"
     )
+
+@app.websocket("/ws/telemetry")
+async def telemetry_stream(websocket: WebSocket):
+    await websocket.accept()
+
+    try:
+        while True:
+            await websocket.send_json({
+                "type": "telemetry",
+                "robots": [asdict(robot) for robot in robots]
+            })
+
+            await asyncio.sleep(0.2)
+
+    except WebSocketDisconnect:
+        pass
+
+@app.get("/robots/{robot_id}/latest")
+async def get_latest(robot_id: str):
+    data = await storage.get_latest(robot_id)
+
+    if data is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Telemetry not found"
+        )
+
+    return data
+
+
+@app.get("/robots/{robot_id}/history")
+async def get_history(
+    robot_id: str,
+    limit: int = Query(default=100, ge=1, le=1000)
+):
+    return await storage.get_history(robot_id, limit)
