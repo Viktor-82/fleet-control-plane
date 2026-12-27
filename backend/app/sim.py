@@ -1,7 +1,7 @@
 import asyncio
 import random
 import math
-from models import Robot, RobotState
+from .models import Robot, RobotState
 
 robots = [
     Robot(
@@ -24,6 +24,18 @@ async def move_robot(robot: Robot):
             robot.speed_mps = 0.0
             robot.state = RobotState.OFFLINE
             return
+
+        if robot.state not in (
+                RobotState.DELIVERING,
+                RobotState.RETURNING
+        ):
+            robot.speed_mps = 0.0
+            await asyncio.sleep(dt)
+            continue
+
+        if robot.speed_mps == 0.0:
+            robot.speed_mps = random.uniform(0.8, 1.8)
+
         distance = robot.speed_mps * dt
 
         robot.lat += distance * math.cos(heading) / 111320
