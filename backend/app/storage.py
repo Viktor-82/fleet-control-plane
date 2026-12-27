@@ -51,6 +51,16 @@ class Storage:
             ON telemetry (robot_id, recorded_at DESC);
         """)
 
+        await self.pool.execute("""
+            CREATE TABLE IF NOT EXISTS commands (
+                command_id UUID PRIMARY KEY,
+                robot_id TEXT NOT NULL,
+                command TEXT NOT NULL,
+                result JSONB NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+        """)
+
     async def save_telemetry(self, robot: dict):
         await self.redis.set(
             f"robot:{robot['robot_id']}",
@@ -86,6 +96,28 @@ class Storage:
         """, robot_id, limit)
 
         return [dict(row) for row in rows]
+
+    async def get_command(self, command_id: str):
+        result = await self.pool.fetchval("""
+            SELECT result
+            FROM commands
+            WHERE command_id = $1::text::uuid
+        """, command_id)
+
+        return json.loads(result) if result else None
+
+    async def save_command(self, result: dict):
+        await self.pool.execute("""
+            INSERT INTO commands (
+                command_id, robot_id, command, result
+            )
+            VALUES ($1::text::uuid, $2, $3, $4::jsonb)
+        """,
+            result["command_id"],
+            result["robot_id"],
+            result["command"],
+            json.dumps(result)
+        )
 
     async def close(self):
         if self.redis is not None:

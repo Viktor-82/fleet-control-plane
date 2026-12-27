@@ -3,11 +3,13 @@ from contextlib import asynccontextmanager, suppress
 from dataclasses import asdict
 from .storage import storage
 from fastapi import Query
+from uuid import UUID, uuid4
+from pydantic import Field
+from .commands import command_service
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 
-from .fsm import transition
 from .sim import robots, main as run_simulator
 
 async def persist_telemetry():
@@ -50,6 +52,7 @@ app = FastAPI(
 
 class CommandRequest(BaseModel):
     command: str
+    command_id: UUID = Field(default_factory=uuid4)
 
 
 @app.get("/health")
@@ -79,21 +82,17 @@ async def send_command(robot_id: str, request: CommandRequest):
     for robot in robots:
         if robot.robot_id == robot_id:
             try:
-                robot.state = transition(
-                    robot.state,
+                return await command_service.execute(
+                    robot,
+                    str(request.command_id),
                     request.command
                 )
+
             except ValueError as exc:
                 raise HTTPException(
                     status_code=409,
                     detail=str(exc)
-                )
-
-            return {
-                "status": "accepted",
-                "robot_id": robot_id,
-                "state": robot.state
-            }
+                ) from exc
 
     raise HTTPException(
         status_code=404,
