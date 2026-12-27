@@ -9,6 +9,8 @@ from .commands import command_service
 from .faults import FaultType, inject_fault
 from .watchdog import run_watchdog
 import time
+from .agent import incident_agent
+from langgraph.types import Command
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
@@ -167,3 +169,70 @@ async def simulate_fault(robot_id: str, request: FaultRequest):
 @app.get("/incidents")
 async def get_incidents():
     return await storage.get_incidents()
+
+@app.post("/incidents/{incident_id}/analyze")
+async def analyze_incident(incident_id: int):
+    incidents = await storage.get_incidents()
+
+    for incident in incidents:
+        if incident["id"] == incident_id:
+            thread_id = str(uuid4())
+
+            config = {
+                "configurable": {
+                    "thread_id": thread_id
+                }
+            }
+
+            await incident_agent.ainvoke(
+                {"incident": incident},
+                config=config
+            )
+
+            snapshot = await incident_agent.aget_state(config)
+
+            return {
+                **snapshot.values,
+                "thread_id": thread_id,
+                "status": "PENDING_APPROVAL"
+            }
+
+    raise HTTPException(
+        status_code=404,
+        detail="Incident not found"
+    )
+
+class ApprovalRequest(BaseModel):
+    approved: bool
+    comment: str = ""
+
+
+@app.post("/analysis/{thread_id}/approve")
+async def approve_analysis(
+    thread_id: str,
+    request: ApprovalRequest
+):
+    config = {
+        "configurable": {
+            "thread_id": thread_id
+        }
+    }
+
+    snapshot = await incident_agent.aget_state(config)
+
+    if not snapshot.values:
+        raise HTTPException(
+            status_code=404,
+            detail="Analysis not found"
+        )
+
+    if "request_approval" not in snapshot.next:
+        raise HTTPException(
+            status_code=409,
+            detail="Analysis is not awaiting approval"
+        )
+
+    return await incident_agent.ainvoke(
+        Command(resume=request.model_dump()),
+        config=config
+    )
