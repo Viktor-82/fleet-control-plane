@@ -203,6 +203,12 @@ This project is a functional engineering MVP, not a production-certified robotic
 
 ## Author
 
-Viktor
+Viktor Sukhov
 
 Software Engineering | Python | AI Systems | Full-Stack Development
+
+## Copyright
+
+Copyright © 2026 Viktor Sukhov. All rights reserved.
+
+Published for portfolio and technical evaluation purposes.
